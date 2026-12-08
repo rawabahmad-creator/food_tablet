@@ -1,0 +1,85 @@
+workflows:
+  ios-release:
+    name: iOS Release (IPA)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      flutter: stable
+      xcode: latest
+      groups:
+        - ios_credentials  # Set up in Codemagic dashboard
+      ios_signing:
+        distribution_type: app_store  # Change to 'ad_hoc' for testing
+        bundle_identifier: com.restaurant.posTablet
+    scripts:
+      - name: Set up local properties
+        script: echo "flutter.sdk=$HOME/programs/flutter" > "$CM_BUILD_DIR/android/local.properties"
+
+      - name: Get Flutter packages
+        script: flutter pub get
+
+      - name: Generate iOS launcher icons
+        script: dart run flutter_launcher_icons
+
+      - name: Install CocoaPods
+        script: |
+          cd ios
+          pod install
+
+      - name: Build IPA
+        script: |
+          flutter build ipa \
+            --release \
+            --export-options-plist=/Users/builder/export_options.plist
+
+    artifacts:
+      - build/ios/ipa/*.ipa
+
+    publishing:
+      email:
+        recipients:
+          - dev@restaurant.com  # Change to your email
+        notify:
+          success: true
+          failure: true
+
+  ios-ad-hoc:
+    name: iOS Ad Hoc (Testing IPA)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      flutter: stable
+      xcode: latest
+      groups:
+        - ios_credentials  # Set up in Codemagic dashboard
+      ios_signing:
+        distribution_type: ad_hoc
+        bundle_identifier: com.restaurant.posTablet
+    scripts:
+      - name: Get Flutter packages
+        script: flutter pub get
+
+      - name: Generate iOS launcher icons
+        script: dart run flutter_launcher_icons
+
+      - name: Install CocoaPods
+        script: |
+          cd ios
+          pod install
+
+      - name: Build IPA
+        script: |
+          flutter build ipa \
+            --release \
+            --export-options-plist=/Users/builder/export_options.plist
+
+    artifacts:
+      - build/ios/ipa/*.ipa
+
+    publishing:
+      email:
+        recipients:
+          - dev@restaurant.com  # Change to your email
+        notify:
+          success: true
+          failure: true
