@@ -1,3 +1,5 @@
+import 'dart:ui' show PointerDeviceKind;
+
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:provider/provider.dart';
@@ -107,14 +109,6 @@ class _TablesScreenState extends State<TablesScreen> {
         : allTables
             .where((t) => t.locationId == _selectedLocationId)
             .toList();
-    final occupiedCount = allTables
-        .where((t) => t.hasActiveOrder || t.tableStatus == 'Occupied' || t.tableStatus == 'InvoicePrinted' || t.tableStatus == 'InvoiceChanged')
-        .length;
-    final reservedCount = allTables
-        .where((t) => !t.hasActiveOrder && t.tableStatus == 'Reserved')
-        .length;
-    final availableCount = allTables.length - occupiedCount - reservedCount;
-
     // Occupied tables (for source dropdown) — include InvoicePrinted (still has active order)
     final occupiedTables = allTables
         .where((t) => t.hasActiveOrder || t.tableStatus == 'Occupied' || t.tableStatus == 'InvoicePrinted' || t.tableStatus == 'InvoiceChanged')
@@ -138,7 +132,8 @@ class _TablesScreenState extends State<TablesScreen> {
       textDirection: TextDirection.rtl,
       child: Scaffold(
         backgroundColor: const Color(0xFFEDF2F7),
-        body: Column(
+        // Keep everything clear of the camera cutout / notch
+        body: SafeArea(child: Column(
           children: [
             // ─── RECONNECTING BANNER ───
             if (!provider.isConnected)
@@ -164,57 +159,59 @@ class _TablesScreenState extends State<TablesScreen> {
                 ),
               ),
 
-            // ─── TOP: Stats Cards ───
-            Builder(builder: (context) {
-              final isMobile = MediaQuery.of(context).size.width < 500;
-              if (isMobile) {
-                // Compact inline stats on mobile
-                return Container(
-                  color: const Color(0xFFF0F0F0),
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceAround,
-                    children: [
-                      _miniStat('${allTables.length}', 'کۆی', const Color(0xFF5B6ABF), ts),
-                      _miniStat('$availableCount', 'بەردەست', const Color(0xFF2EAE6D), ts),
-                      _miniStat('$occupiedCount', 'گیراو', const Color(0xFFEF4444), ts),
-                      _miniStat('$reservedCount', 'تەرخان', const Color(0xFFF59E0B), ts),
-                    ],
+            // ─── TOP: user, refresh, change table, logout ───
+            Container(
+              color: const Color(0xFFF0F0F0),
+              padding: const EdgeInsets.fromLTRB(8, 6, 8, 4),
+              child: Row(
+                children: [
+                  const Icon(Icons.person, size: 18, color: Color(0xFF64748B)),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      provider.currentUser?.fullName ?? 'admin',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: ts.copyWith(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: const Color(0xFF475569)),
+                    ),
                   ),
-                );
-              }
-              return Container(
-                color: const Color(0xFFF0F0F0),
-                padding: const EdgeInsets.fromLTRB(16, 14, 16, 10),
-                child: Row(
-                  children: [
-                    _statCard('${allTables.length}', 'کۆی مێزەکان',
-                        const Color(0xFF5B6ABF), ts),
-                    const SizedBox(width: 10),
-                    _statCard('$availableCount', 'کۆی مێزە بەردەستەکان',
-                        const Color(0xFF2EAE6D), ts),
-                    const SizedBox(width: 10),
-                    _statCard('$occupiedCount', 'کۆی مێزە گیراوەکان',
-                        const Color(0xFFEF4444), ts),
-                    const SizedBox(width: 10),
-                    _statCard('$reservedCount', 'کۆی مێزە تەرخانکراوەکان',
-                        const Color(0xFFF59E0B), ts),
-                  ],
-                ),
-              );
-            }),
+                  IconButton(
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => provider.loadTables(),
+                    icon: const Icon(Icons.refresh,
+                        color: Color(0xFF64748B), size: 20),
+                  ),
+                  const SizedBox(width: 4),
+                  _actionButton(
+                    _isChangeTableMode ? 'پاشگەزبوونەوە' : 'گۆڕینی مێز',
+                    _isChangeTableMode
+                        ? const Color(0xFFEF4444)
+                        : const Color(0xFFE8683A),
+                    ts,
+                    _toggleChangeTableMode,
+                  ),
+                  const SizedBox(width: 6),
+                  _actionButton(
+                      'دەرچوون', const Color(0xFFEF4444), ts, _logout,
+                      icon: Icons.logout_rounded),
+                ],
+              ),
+            ),
 
-            // ─── MIDDLE: Location Tabs + Action Buttons ───
-            Builder(builder: (context) {
-              final isMobile = MediaQuery.of(context).size.width < 500;
-              final tabHeight = isMobile ? 34.0 : 42.0;
-              final locationTabs = SizedBox(
-                height: tabHeight,
+            // ─── Location tabs ───
+            Container(
+              color: const Color(0xFFF0F0F0),
+              padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+              child: SizedBox(
+                height: MediaQuery.of(context).size.width < 500 ? 34 : 42,
                 child: ListView(
                   scrollDirection: Axis.horizontal,
                   children: [
-                    _locationTab('ھەموو مێزەکان', null,
-                        locationTabColors[0], ts),
+                    _locationTab(
+                        'ھەموو مێزەکان', null, locationTabColors[0], ts),
                     ...provider.locations.asMap().entries.map((entry) {
                       final loc = entry.value;
                       final color = locationTabColors[
@@ -224,54 +221,8 @@ class _TablesScreenState extends State<TablesScreen> {
                     }),
                   ],
                 ),
-              );
-              final actionButtons = SizedBox(
-                height: tabHeight,
-                child: Row(
-                  mainAxisAlignment: isMobile ? MainAxisAlignment.end : MainAxisAlignment.start,
-                  children: [
-                    _actionButton(
-                      _isChangeTableMode ? 'پاشگەزبوونەوە' : 'گۆڕینی مێز',
-                      _isChangeTableMode
-                          ? const Color(0xFFEF4444)
-                          : const Color(0xFFE8683A),
-                      ts,
-                      _toggleChangeTableMode,
-                    ),
-                    const SizedBox(width: 4),
-                    _actionButton(
-                        isMobile ? '' : 'داواکاری چالاک (0)', const Color(0xFF2EAE6D), ts, () {},
-                        icon: isMobile ? Icons.notifications_active : null),
-                    const SizedBox(width: 4),
-                    _actionButton(isMobile ? '' : 'دەرچوون', const Color(0xFFEF4444), ts, _logout,
-                        icon: Icons.logout_rounded),
-                  ],
-                ),
-              );
-
-              return Container(
-                color: const Color(0xFFF0F0F0),
-                padding: const EdgeInsets.fromLTRB(8, 4, 8, 10),
-                child: isMobile
-                    ? Column(
-                        children: [
-                          locationTabs,
-                          const SizedBox(height: 6),
-                          actionButtons,
-                        ],
-                      )
-                    : SizedBox(
-                        height: 42,
-                        child: Row(
-                          children: [
-                            Expanded(child: locationTabs),
-                            const SizedBox(width: 6),
-                            actionButtons,
-                          ],
-                        ),
-                      ),
-              );
-            }),
+              ),
+            ),
 
             // ─── Change Table Panel (like WPF ChangeTablePanel) ───
             if (_isChangeTableMode)
@@ -409,166 +360,33 @@ class _TablesScreenState extends State<TablesScreen> {
                 );
               }),
 
-            // ─── Section Title ───
-            Container(
-              color: const Color(0xFFEDF2F7),
-              padding: const EdgeInsets.fromLTRB(24, 10, 24, 8),
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: Text(
-                  _selectedLocationId == null
-                      ? 'ھەموو مێزەکان'
-                      : provider.locations
-                          .firstWhere(
-                              (l) => l.locationId == _selectedLocationId,
-                              orElse: () => provider.locations.first)
-                          .locationName,
-                  style: ts.copyWith(
-                      fontSize: 16,
-                      fontWeight: FontWeight.bold,
-                      color: const Color(0xFF1A202C)),
-                ),
-              ),
-            ),
-
-            // ─── Tables Grid ───
+            // ─── Tables carousel (swipe sideways) ───
             Expanded(
               child: filteredTables.isEmpty
                   ? const Center(
                       child: CircularProgressIndicator(
                           color: Color(0xFF5B6ABF)))
-                  : Padding(
-                      padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
-                      child: LayoutBuilder(
-                        builder: (context, constraints) {
-                          final cols = constraints.maxWidth < 400 ? 2
-                              : constraints.maxWidth < 600 ? 3
-                              : constraints.maxWidth < 800 ? 4
-                              : 6;
-                          return GridView.builder(
-                        gridDelegate:
-                            SliverGridDelegateWithFixedCrossAxisCount(
-                          crossAxisCount: cols,
-                          childAspectRatio: 1.1,
-                          crossAxisSpacing: 10,
-                          mainAxisSpacing: 10,
-                        ),
-                        itemCount: filteredTables.length,
-                        itemBuilder: (context, index) {
-                          final table = filteredTables[index];
-                          final isOccupied = table.hasActiveOrder ||
-                              table.tableStatus == 'Occupied';
-                          final isReserved = !table.hasActiveOrder &&
-                              table.tableStatus == 'Reserved';
-                          final isInvoicePrinted = table.tableStatus == 'InvoicePrinted';
-                          final isInvoiceChanged = table.tableStatus == 'InvoiceChanged';
-                          return _tableCard(table, isOccupied, isReserved, isInvoicePrinted, isInvoiceChanged, ts);
-                        },
-                      );
-                        },
-                    ),
+                  : _TablesCarousel(
+                      // New key per location → starts again at page one
+                      key: ValueKey(_selectedLocationId),
+                      itemCount: filteredTables.length,
+                      itemBuilder: (context, index) {
+                        final table = filteredTables[index];
+                        final isOccupied = table.hasActiveOrder ||
+                            table.tableStatus == 'Occupied';
+                        final isReserved = !table.hasActiveOrder &&
+                            table.tableStatus == 'Reserved';
+                        final isInvoicePrinted =
+                            table.tableStatus == 'InvoicePrinted';
+                        final isInvoiceChanged =
+                            table.tableStatus == 'InvoiceChanged';
+                        return _tableCard(table, isOccupied, isReserved,
+                            isInvoicePrinted, isInvoiceChanged, ts);
+                      },
                     ),
             ),
-
-            // ─── Bottom Status Bar ───
-            Container(
-              color: const Color(0xFFE2E8F0),
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              child: Row(
-                children: [
-                  Row(
-                    children: [
-                      const Icon(Icons.person,
-                          size: 16, color: Color(0xFF64748B)),
-                      const SizedBox(width: 4),
-                      Text(provider.currentUser?.fullName ?? 'admin',
-                          style: ts.copyWith(
-                              fontSize: 12, color: const Color(0xFF64748B))),
-                    ],
-                  ),
-                  const Spacer(),
-                  InkWell(
-                    onTap: () => provider.loadTables(),
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 8),
-                      child: Icon(Icons.refresh,
-                          color: Color(0xFF64748B), size: 18),
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                  InkWell(
-                    onTap: () {
-                      provider.logout();
-                      Navigator.of(context).pushReplacement(
-                        MaterialPageRoute(
-                            builder: (_) => const LoginScreen()),
-                      );
-                    },
-                    child: const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: 8),
-                      child: Icon(Icons.logout,
-                          color: Color(0xFF64748B), size: 18),
-                    ),
-                  ),
-                  const SizedBox(width: 16),
-                  Text('Version: 2.1.0.0',
-                      style: ts.copyWith(
-                          fontSize: 11, color: const Color(0xFF94A3B8))),
-                ],
-              ),
-            ),
           ],
-        ),
-      ),
-    );
-  }
-
-  Widget _miniStat(String number, String label, Color color, TextStyle ts) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: color.withOpacity(0.3)),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(number,
-              style: ts.copyWith(
-                  fontSize: 16, fontWeight: FontWeight.w800, color: color)),
-          const SizedBox(width: 4),
-          Text(label,
-              style: ts.copyWith(
-                  fontSize: 10, color: const Color(0xFF718096))),
-        ],
-      ),
-    );
-  }
-
-  Widget _statCard(String number, String label, Color color, TextStyle ts) {
-    final isMobile = MediaQuery.of(context).size.width < 500;
-    return Expanded(
-      child: Container(
-        padding: EdgeInsets.symmetric(vertical: isMobile ? 6 : 12),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: const Color(0xFFE2E8F0)),
-        ),
-        child: Column(
-          children: [
-            Text(number,
-                style: ts.copyWith(
-                    fontSize: isMobile ? 20 : 30,
-                    fontWeight: FontWeight.w800,
-                    color: color)),
-            const SizedBox(height: 2),
-            Text(label,
-                style: ts.copyWith(
-                    fontSize: isMobile ? 9 : 12, color: const Color(0xFF718096))),
-          ],
-        ),
+        )),
       ),
     );
   }
@@ -701,8 +519,9 @@ class _TablesScreenState extends State<TablesScreen> {
             children: [
               Expanded(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(8, 10, 8, 4),
-                  child: Column(
+                  padding: const EdgeInsets.fromLTRB(6, 4, 6, 2),
+                  child: Center(child: FittedBox(fit: BoxFit.scaleDown, child: Column(
+                    mainAxisSize: MainAxisSize.min,
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Text(
@@ -714,9 +533,8 @@ class _TablesScreenState extends State<TablesScreen> {
                         ),
                         textAlign: TextAlign.center,
                         maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 2),
                       Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: List.generate(
@@ -733,19 +551,19 @@ class _TablesScreenState extends State<TablesScreen> {
                         ),
                       ),
                     ],
-                  ),
+                  ))),
                 ),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                padding: const EdgeInsets.fromLTRB(5, 0, 5, 5),
                 child: Container(
                   width: double.infinity,
-                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 4),
                   decoration: BoxDecoration(
                     color: statusColor,
                     borderRadius: BorderRadius.circular(6),
                   ),
-                  child: Text(
+                  child: FittedBox(fit: BoxFit.scaleDown, child: Text(
                     statusText,
                     style: ts.copyWith(
                       color: Colors.white,
@@ -753,7 +571,7 @@ class _TablesScreenState extends State<TablesScreen> {
                       fontWeight: FontWeight.w600,
                     ),
                     textAlign: TextAlign.center,
-                  ),
+                  )),
                 ),
               ),
             ],
@@ -853,5 +671,116 @@ class _TablesScreenState extends State<TablesScreen> {
         ],
       ),
     );
+  }
+}
+
+/// Tables laid out as full-screen pages that swipe sideways, with page dots.
+class _TablesCarousel extends StatefulWidget {
+  final int itemCount;
+  final IndexedWidgetBuilder itemBuilder;
+
+  const _TablesCarousel({
+    super.key,
+    required this.itemCount,
+    required this.itemBuilder,
+  });
+
+  @override
+  State<_TablesCarousel> createState() => _TablesCarouselState();
+}
+
+class _TablesCarouselState extends State<_TablesCarousel> {
+  static const double _gap = 8;
+  static const double _dotsHeight = 26;
+  final PageController _controller = PageController();
+  int _page = 0;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(builder: (context, constraints) {
+      final w = constraints.maxWidth;
+      final cols = w < 600 ? 3 : w < 800 ? 4 : 6;
+      final minRowHeight = w < 600 ? 92.0 : 110.0;
+      final gridHeight = constraints.maxHeight - _dotsHeight - _gap;
+      final fit = ((gridHeight + _gap) / (minRowHeight + _gap)).floor();
+      final rows = fit < 1 ? 1 : fit;
+      final fillHeight = (gridHeight - _gap * (rows - 1)) / rows;
+      final rowHeight = fillHeight < minRowHeight ? minRowHeight : fillHeight;
+      final perPage = cols * rows;
+      final pages = (widget.itemCount / perPage).ceil();
+      final current = _page.clamp(0, pages - 1);
+
+      return Column(
+        children: [
+          Expanded(
+            child: ScrollConfiguration(
+              // Let the Windows build swipe with a mouse too
+              behavior: ScrollConfiguration.of(context)
+                  .copyWith(dragDevices: PointerDeviceKind.values.toSet()),
+              child: PageView.builder(
+                controller: _controller,
+                itemCount: pages,
+                onPageChanged: (p) => setState(() => _page = p),
+                itemBuilder: (context, page) {
+                  final start = page * perPage;
+                  final left = widget.itemCount - start;
+                  return GridView.builder(
+                    primary: false,
+                    padding: const EdgeInsets.fromLTRB(8, _gap, 8, 0),
+                    physics: const ClampingScrollPhysics(),
+                    gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                      crossAxisCount: cols,
+                      mainAxisExtent: rowHeight,
+                      crossAxisSpacing: _gap,
+                      mainAxisSpacing: _gap,
+                    ),
+                    itemCount: left < perPage ? left : perPage,
+                    itemBuilder: (context, i) =>
+                        widget.itemBuilder(context, start + i),
+                  );
+                },
+              ),
+            ),
+          ),
+          SizedBox(
+            height: _dotsHeight,
+            child: pages < 2
+                ? null
+                : FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Row(
+                      children: List.generate(pages, (i) {
+                        return GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () => _controller.animateToPage(i,
+                              duration: const Duration(milliseconds: 250),
+                              curve: Curves.easeOut),
+                          child: Padding(
+                            padding: const EdgeInsets.all(6),
+                            child: Container(
+                              width: i == current ? 20 : 9,
+                              height: 9,
+                              decoration: BoxDecoration(
+                                color: i == current
+                                    ? const Color(0xFF5B6ABF)
+                                    : const Color(0xFFB6BFCC),
+                                borderRadius: BorderRadius.circular(5),
+                              ),
+                            ),
+                          ),
+                        );
+                      }),
+                    ),
+                  ),
+          ),
+        ],
+      );
+    });
   }
 }

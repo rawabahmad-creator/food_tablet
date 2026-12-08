@@ -92,7 +92,8 @@ class _OrderScreenState extends State<OrderScreen> {
       textDirection: TextDirection.rtl,
       child: Scaffold(
         backgroundColor: const Color(0xFFF8FAFC),
-        body: Column(
+        // Keep categories clear of the camera cutout / notch
+        body: SafeArea(child: Column(
           children: [
             // ─── RECONNECTING BANNER ───
             if (!provider.isConnected)
@@ -123,7 +124,7 @@ class _OrderScreenState extends State<OrderScreen> {
               ? _buildPortraitLayout(provider, order, table, textStyle)
               : _buildLandscapeLayout(provider, order, table, textStyle, orderPanelWidth)),
           ],
-        ),
+        )),
       ),
     );
   }
@@ -164,7 +165,7 @@ class _OrderScreenState extends State<OrderScreen> {
         children: [
           // TOP: Menu area
           Expanded(
-            flex: itemCount > 0 ? 5 : 7,
+            flex: 5,
             child: Column(
               children: [
                 _buildCategoryTabs(provider, textStyle),
@@ -173,16 +174,18 @@ class _OrderScreenState extends State<OrderScreen> {
               ],
             ),
           ),
-          // BOTTOM: Order panel — flex-based to fill remaining space
-          Expanded(
-            flex: itemCount > 0 ? 5 : 3,
+          // BOTTOM: Order panel — just its header bar while the order is empty
+          Flexible(
+            flex: itemCount > 0 ? 5 : 0,
+            fit: itemCount > 0 ? FlexFit.tight : FlexFit.loose,
             child: Container(
               decoration: const BoxDecoration(
                 color: Colors.white,
                 border: Border(
                     top: BorderSide(color: Color(0xFFE2E8F0), width: 2)),
               ),
-              child: _buildOrderPanel(provider, order, table, textStyle),
+              child: _buildOrderPanel(provider, order, table, textStyle,
+                  headerOnly: itemCount == 0),
             ),
           ),
         ],
@@ -218,7 +221,9 @@ class _OrderScreenState extends State<OrderScreen> {
   }
 
   Widget _buildSearchBox(AppProvider provider) {
-    return Padding(
+    final isMobile = MediaQuery.of(context).size.shortestSide < 500;
+    return Container(
+      height: isMobile ? 44 : null,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
       child: TextField(
         controller: _searchController,
@@ -235,7 +240,8 @@ class _OrderScreenState extends State<OrderScreen> {
                   },
                 )
               : null,
-          contentPadding: const EdgeInsets.symmetric(vertical: 8, horizontal: 12),
+          isDense: isMobile,
+          contentPadding: EdgeInsets.symmetric(vertical: isMobile ? 4 : 8, horizontal: 12),
           border: OutlineInputBorder(
             borderRadius: BorderRadius.circular(10),
             borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
@@ -597,7 +603,7 @@ class _OrderScreenState extends State<OrderScreen> {
           children: [
             // Top 65%: image if available, otherwise gradient+emoji fallback
             Expanded(
-              flex: 65,
+              flex: isMobileCard ? 53 : 65,
               child: Stack(
                 children: [
                   if (item.hasImage)
@@ -644,7 +650,7 @@ class _OrderScreenState extends State<OrderScreen> {
             ),
             // Bottom 35%: name + price + sides button
             Expanded(
-              flex: 35,
+              flex: isMobileCard ? 47 : 35,
               child: Container(
                 width: double.infinity,
                 padding: const EdgeInsets.all(4),
@@ -751,7 +757,7 @@ class _OrderScreenState extends State<OrderScreen> {
 
   // Order panel - matches WPF right panel
   Widget _buildOrderPanel(AppProvider provider, TemporaryOrder? order,
-      RestaurantTable? table, TextStyle ts) {
+      RestaurantTable? table, TextStyle ts, {bool headerOnly = false}) {
     final isSent = (String status) =>
         status == 'Sent' || status == '1' || status == 'True';
     final pendingItems = order?.items
@@ -761,6 +767,7 @@ class _OrderScreenState extends State<OrderScreen> {
 
     final isMobile = MediaQuery.of(context).size.width < 500;
     return Column(
+      mainAxisSize: headerOnly ? MainAxisSize.min : MainAxisSize.max,
       children: [
         // Header
         Container(
@@ -826,7 +833,7 @@ class _OrderScreenState extends State<OrderScreen> {
         ),
 
         // Order Items List — grouped by plate
-        Expanded(
+        if (!headerOnly) Expanded(
           child: order == null || order.items.isEmpty
               ? Center(
                   child: Column(
