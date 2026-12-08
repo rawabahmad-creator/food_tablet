@@ -1,85 +1,85 @@
+definitions:
+  scripts:
+    - &get_packages
+      name: Get Flutter packages
+      script: flutter pub get
+
+    - &make_icons
+      name: Generate launcher icons
+      script: dart run flutter_launcher_icons
+
+    - &apply_signing
+      name: Apply signing profiles to the Xcode project
+      script: xcode-project use-profiles # also writes export_options.plist
+
+    # CocoaPods / Swift packages are set up by flutter build itself.
+    - &build_signed_ipa
+      name: Build signed IPA
+      script: |
+        flutter build ipa --release \
+          --build-number=$PROJECT_BUILD_NUMBER \
+          --export-options-plist=/Users/builder/export_options.plist
+
 workflows:
-  ios-release:
-    name: iOS Release (IPA)
+  # No Apple Developer account needed. The IPA must be signed while
+  # installing it (e.g. with Sideloadly or AltStore).
+  ios-unsigned:
+    name: iOS Unsigned IPA (no Apple account)
     max_build_duration: 60
     instance_type: mac_mini_m2
     environment:
-      flutter: stable
+      flutter: 3.41.5
       xcode: latest
-      groups:
-        - ios_credentials  # Set up in Codemagic dashboard
-      ios_signing:
-        distribution_type: app_store  # Change to 'ad_hoc' for testing
-        bundle_identifier: com.restaurant.posTablet
     scripts:
-      - name: Set up local properties
-        script: echo "flutter.sdk=$HOME/programs/flutter" > "$CM_BUILD_DIR/android/local.properties"
-
-      - name: Get Flutter packages
-        script: flutter pub get
-
-      - name: Generate iOS launcher icons
-        script: dart run flutter_launcher_icons
-
-      - name: Install CocoaPods
+      - *get_packages
+      - *make_icons
+      - name: Build unsigned app
+        script: flutter build ios --release --no-codesign
+      - name: Package IPA
         script: |
-          cd ios
-          pod install
-
-      - name: Build IPA
-        script: |
-          flutter build ipa \
-            --release \
-            --export-options-plist=/Users/builder/export_options.plist
-
+          set -e
+          mkdir -p build/ios/ipa/Payload
+          cp -R build/ios/iphoneos/Runner.app build/ios/ipa/Payload/
+          cd build/ios/ipa
+          zip -qry pos_tablet-unsigned.ipa Payload
+          rm -rf Payload
     artifacts:
       - build/ios/ipa/*.ipa
 
-    publishing:
-      email:
-        recipients:
-          - dev@restaurant.com  # Change to your email
-        notify:
-          success: true
-          failure: true
-
+  # Paid Apple Developer account: installs on registered devices.
   ios-ad-hoc:
-    name: iOS Ad Hoc (Testing IPA)
+    name: iOS Ad Hoc (registered devices)
     max_build_duration: 60
     instance_type: mac_mini_m2
     environment:
-      flutter: stable
+      flutter: 3.41.5
       xcode: latest
-      groups:
-        - ios_credentials  # Set up in Codemagic dashboard
       ios_signing:
         distribution_type: ad_hoc
         bundle_identifier: com.restaurant.posTablet
     scripts:
-      - name: Get Flutter packages
-        script: flutter pub get
-
-      - name: Generate iOS launcher icons
-        script: dart run flutter_launcher_icons
-
-      - name: Install CocoaPods
-        script: |
-          cd ios
-          pod install
-
-      - name: Build IPA
-        script: |
-          flutter build ipa \
-            --release \
-            --export-options-plist=/Users/builder/export_options.plist
-
+      - *get_packages
+      - *make_icons
+      - *apply_signing
+      - *build_signed_ipa
     artifacts:
       - build/ios/ipa/*.ipa
 
-    publishing:
-      email:
-        recipients:
-          - dev@restaurant.com  # Change to your email
-        notify:
-          success: true
-          failure: true
+  # Paid Apple Developer account: for TestFlight / App Store.
+  ios-release:
+    name: iOS App Store (TestFlight)
+    max_build_duration: 60
+    instance_type: mac_mini_m2
+    environment:
+      flutter: 3.41.5
+      xcode: latest
+      ios_signing:
+        distribution_type: app_store
+        bundle_identifier: com.restaurant.posTablet
+    scripts:
+      - *get_packages
+      - *make_icons
+      - *apply_signing
+      - *build_signed_ipa
+    artifacts:
+      - build/ios/ipa/*.ipa
