@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../models/models.dart';
 import '../services/api_service.dart';
+import '../services/notification_service.dart';
 
 class AppProvider extends ChangeNotifier {
   late final ApiService _api;
@@ -161,16 +162,81 @@ class AppProvider extends ChangeNotifier {
     _currentUser = null;
     _currentOrder = null;
     _selectedTableId = null;
+    _tables = [];
+    _tablesHash = null;
+    NotificationService.cancel(NotificationService.connectionId);
     notifyListeners();
+  }
+
+  // ─── System notifications ───
+  // Tables this device changed recently → don't notify about our own change.
+  final Map<int, DateTime> _ownChanges = {};
+
+  void _markOwn(int? tableId) {
+    if (tableId == null) return;
+    _ownChanges[tableId] = DateTime.now().add(const Duration(seconds: 10));
+  }
+
+  bool _isOwn(int tableId) {
+    final until = _ownChanges[tableId];
+    return until != null && DateTime.now().isBefore(until);
+  }
+
+  void _setConnected(bool value) {
+    if (_isConnected == value) return;
+    _isConnected = value;
+    if (_currentUser == null) return;
+    if (value) {
+      NotificationService.cancel(NotificationService.connectionId);
+    } else {
+      NotificationService.show(NotificationService.connectionId,
+          'پەیوەندی نەما', 'پەیوەندی بە سێرڤەرەوە نەما — چاوەڕوانبە...');
+    }
+  }
+
+  static String _statusKey(RestaurantTable t) {
+    if (t.tableStatus == 'InvoicePrinted') return 'printed';
+    if (t.tableStatus == 'InvoiceChanged') return 'changed';
+    if (!t.hasActiveOrder && t.tableStatus == 'Reserved') return 'reserved';
+    if (t.hasActiveOrder || t.tableStatus == 'Occupied') return 'occupied';
+    return 'free';
+  }
+
+  void _notifyTableChanges(List<RestaurantTable> before, List<RestaurantTable> after) {
+    if (before.isEmpty || _currentUser == null) return;
+    final old = {for (final t in before) t.tableId: _statusKey(t)};
+    for (final t in after) {
+      final was = old[t.tableId];
+      final now = _statusKey(t);
+      if (was == null || was == now || _isOwn(t.tableId)) continue;
+      if (_virtualTableNames.contains(t.tableName)) continue;
+      final name = t.tableName.contains('مێز') ? t.tableName : 'مێزی ${t.tableName}';
+      String? body;
+      if (now == 'printed') {
+        body = 'پسووڵەی $name چاپکرا';
+      } else if (now == 'changed') {
+        body = 'پسووڵەی $name گۆڕدرا';
+      } else if (now == 'reserved') {
+        body = '$name تەرخانکرا';
+      } else if (now == 'free' && was != 'reserved') {
+        body = '$name ئێستا بەردەستە';
+      }
+      if (body != null) {
+        NotificationService.show(NotificationService.tableId(t.tableId),
+            'سیستەمی چێشتخانە', body);
+      }
+    }
   }
 
   // ─── Tables ───
   Future<void> loadTables() async {
     try {
+      final previous = _tables;
       _tables = await _api.getTables();
       _locations = await _api.getLocations();
+      _notifyTableChanges(previous, _tables);
       if (!_isConnected) {
-        _isConnected = true;
+        _setConnected(true);
       }
       notifyListeners();
     } catch (e) {
@@ -188,6 +254,7 @@ class AppProvider extends ChangeNotifier {
   // ─── Reserve / Unreserve Table ───
   Future<bool> reserveTable(int tableId) async {
     try {
+      _markOwn(tableId);
       await _api.updateTableStatus(tableId, 'Reserved');
       await loadTables();
       return true;
@@ -200,6 +267,7 @@ class AppProvider extends ChangeNotifier {
 
   Future<bool> unreserveTable(int tableId) async {
     try {
+      _markOwn(tableId);
       await _api.updateTableStatus(tableId, 'Available');
       await loadTables();
       return true;
@@ -213,6 +281,7 @@ class AppProvider extends ChangeNotifier {
   // ─── Table Transfer ───
   Future<bool> transferTable(int sourceTableId, int destinationTableId) async {
     try {
+      _markOwn(sourceTableId); _markOwn(destinationTableId);
       await _api.transferTable(sourceTableId, destinationTableId);
       await loadTables();
       return true;
@@ -302,7 +371,7 @@ class AppProvider extends ChangeNotifier {
 
         // Came back online
         if (!_isConnected) {
-          _isConnected = true;
+          _setConnected(true);
           _currentOrder = await _api.getOrderForTable(tableId);
           notifyListeners();
         }
@@ -323,7 +392,7 @@ class AppProvider extends ChangeNotifier {
       } catch (e) {
         if (_isWatchingOrder) {
           if (_isRealConnectionError(e) && _isConnected) {
-            _isConnected = false;
+            _setConnected(false);
             notifyListeners();
           }
           await Future.delayed(const Duration(seconds: 3));
@@ -352,7 +421,7 @@ class AppProvider extends ChangeNotifier {
 
         // Came back online — reload tables immediately
         if (!_isConnected) {
-          _isConnected = true;
+          _setConnected(true);
           await loadTables();
           notifyListeners();
         }
@@ -364,7 +433,7 @@ class AppProvider extends ChangeNotifier {
       } catch (e) {
         if (_isWatchingTables) {
           if (_isRealConnectionError(e) && _isConnected) {
-            _isConnected = false;
+            _setConnected(false);
             notifyListeners();
           }
           await Future.delayed(const Duration(seconds: 3));
@@ -393,7 +462,7 @@ class AppProvider extends ChangeNotifier {
 
         // Came back online
         if (!_isConnected) {
-          _isConnected = true;
+          _setConnected(true);
           notifyListeners();
         }
 
@@ -411,7 +480,7 @@ class AppProvider extends ChangeNotifier {
       } catch (e) {
         if (_isWatchingMenu) {
           if (_isRealConnectionError(e) && _isConnected) {
-            _isConnected = false;
+            _setConnected(false);
             notifyListeners();
           }
           await Future.delayed(const Duration(seconds: 3));
@@ -426,6 +495,7 @@ class AppProvider extends ChangeNotifier {
 
     try {
       // Create order if not exists
+      _markOwn(tableId);
       await _api.createOrder(tableId, _currentUser!.userId);
       // Load the full order
       _currentOrder = await _api.getOrderForTable(tableId);
@@ -468,6 +538,7 @@ class AppProvider extends ChangeNotifier {
       }
       if (_currentOrder == null) return false;
 
+      _markOwn(_selectedTableId);
       await _api.addItemToOrder(_currentOrder!.tempOrderId, item.id,
           quantity: quantity, groupNumber: groupNumber);
       // Reload order to get fresh data
@@ -488,6 +559,7 @@ class AppProvider extends ChangeNotifier {
       return;
     }
     try {
+      _markOwn(_selectedTableId);
       await _api.updateItemQuantity(detailId, quantity);
       _currentOrder = await _api.getOrderForTable(_selectedTableId!);
       await _refreshLastModified();
@@ -500,6 +572,7 @@ class AppProvider extends ChangeNotifier {
 
   Future<void> removeItem(int detailId) async {
     try {
+      _markOwn(_selectedTableId);
       await _api.removeItem(detailId);
       _currentOrder = await _api.getOrderForTable(_selectedTableId!);
       await _refreshLastModified();
@@ -512,6 +585,7 @@ class AppProvider extends ChangeNotifier {
 
   Future<void> moveItemToGroup(int detailId, int groupNumber) async {
     try {
+      _markOwn(_selectedTableId);
       await _api.updateItemGroup(detailId, groupNumber);
       _currentOrder = await _api.getOrderForTable(_selectedTableId!);
       await _refreshLastModified();
@@ -524,6 +598,7 @@ class AppProvider extends ChangeNotifier {
 
   Future<bool> moveItemToTable(int detailId, int targetTableId, double quantity) async {
     try {
+      _markOwn(targetTableId); _markOwn(_selectedTableId);
       await _api.moveItemToTable(
           detailId, targetTableId, quantity, _currentUser!.userId);
       _currentOrder = await _api.getOrderForTable(_selectedTableId!);
@@ -548,6 +623,7 @@ class AppProvider extends ChangeNotifier {
   Future<bool> printInvoice() async {
     if (_selectedTableId == null) return false;
     try {
+      _markOwn(_selectedTableId);
       await _api.printInvoice(_selectedTableId!);
       await loadTables();
       notifyListeners();
@@ -572,6 +648,7 @@ class AppProvider extends ChangeNotifier {
 
   Future<void> cancelSentItem(int detailId) async {
     try {
+      _markOwn(_selectedTableId);
       await _api.cancelSentItem(detailId, _selectedTableId!, _currentUser!.userId);
       _currentOrder = await _api.getOrderForTable(_selectedTableId!);
       await _refreshLastModified();
@@ -590,6 +667,7 @@ class AppProvider extends ChangeNotifier {
   Future<void> deleteOrder() async {
     if (_currentOrder == null) return;
     try {
+      _markOwn(_selectedTableId);
       await _api.deleteOrder(_currentOrder!.tempOrderId);
       _currentOrder = null;
       await loadTables();
@@ -608,6 +686,7 @@ class AppProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
+      _markOwn(_selectedTableId);
       final result = await _api.processSale(
         tableId: _selectedTableId!,
         tempOrderId: _currentOrder!.tempOrderId,

@@ -7,6 +7,7 @@ import 'screens/login_screen.dart';
 import 'screens/setup_screen.dart';
 import 'screens/tables_screen.dart';
 import 'services/api_service.dart';
+import 'services/notification_service.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -23,6 +24,8 @@ void main() async {
   ]);
 
   SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
+
+  await NotificationService.init();
 
   // Load saved server URL (null = first launch on mobile)
   final savedUrl = await ApiService.loadSavedUrl();
@@ -41,12 +44,7 @@ class PosTabletApp extends StatelessWidget {
       child: MaterialApp(
         title: 'سیستەمی چێشتخانە',
         debugShowCheckedModeBanner: false,
-        theme: ThemeData(
-          textTheme: GoogleFonts.notoKufiArabicTextTheme(),
-          colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFF11998e)),
-          useMaterial3: true,
-          scaffoldBackgroundColor: const Color(0xFFF8FAFC),
-        ),
+        theme: buildAppTheme(),
         // First launch (no saved URL on mobile) → setup screen
         // Otherwise → try auto-login
         home: initialServerUrl == null
@@ -121,4 +119,41 @@ class _AutoLoginWrapperState extends State<AutoLoginWrapper> {
     }
     return const LoginScreen();
   }
+}
+
+/// Material 3 theme shared by every screen.
+ThemeData buildAppTheme() {
+  final scheme = ColorScheme.fromSeed(seedColor: const Color(0xFF11998e));
+  final shape10 = RoundedRectangleBorder(borderRadius: BorderRadius.circular(10));
+  return ThemeData(
+    useMaterial3: true,
+    colorScheme: scheme,
+    textTheme: GoogleFonts.notoKufiArabicTextTheme(),
+    scaffoldBackgroundColor: const Color(0xFFF4F6F8),
+    appBarTheme: AppBarTheme(
+      backgroundColor: scheme.surface,
+      surfaceTintColor: Colors.transparent,
+      elevation: 0,
+      scrolledUnderElevation: 2,
+      shadowColor: Colors.black26,
+    ),
+    cardTheme: CardThemeData(
+      color: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      elevation: 1,
+      margin: EdgeInsets.zero,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: FilledButton.styleFrom(shape: shape10),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: OutlinedButton.styleFrom(shape: shape10),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: TextButton.styleFrom(shape: shape10),
+    ),
+    chipTheme: const ChipThemeData(showCheckmark: false),
+    snackBarTheme: const SnackBarThemeData(behavior: SnackBarBehavior.floating),
+  );
 }

@@ -222,41 +222,34 @@ class _OrderScreenState extends State<OrderScreen> {
 
   Widget _buildSearchBox(AppProvider provider) {
     final isMobile = MediaQuery.of(context).size.shortestSide < 500;
-    return Container(
-      height: isMobile ? 44 : null,
+    final h = isMobile ? 40.0 : 48.0;
+    final ts = GoogleFonts.notoKufiArabic(fontSize: 14);
+    return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      child: TextField(
+      child: SearchBar(
         controller: _searchController,
+        hintText: 'گەڕان...',
+        textStyle: WidgetStatePropertyAll(ts),
+        hintStyle: WidgetStatePropertyAll(ts.copyWith(color: Colors.grey)),
+        constraints: BoxConstraints(minHeight: h, maxHeight: h),
+        elevation: const WidgetStatePropertyAll(0),
+        backgroundColor: const WidgetStatePropertyAll(Colors.white),
+        side: WidgetStatePropertyAll(
+            BorderSide(color: Theme.of(context).colorScheme.outlineVariant)),
+        padding: const WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8)),
+        leading: const Icon(Icons.search_rounded, color: Colors.grey),
+        trailing: [
+          if (provider.searchQuery.isNotEmpty)
+            IconButton(
+              tooltip: 'سڕینەوە',
+              icon: const Icon(Icons.close_rounded),
+              onPressed: () {
+                _searchController.clear();
+                provider.clearSearch();
+              },
+            ),
+        ],
         onChanged: (v) => provider.setSearchQuery(v),
-        decoration: InputDecoration(
-          hintText: 'گەڕان...',
-          prefixIcon: const Icon(Icons.search, color: Colors.grey),
-          suffixIcon: provider.searchQuery.isNotEmpty
-              ? IconButton(
-                  icon: const Icon(Icons.close, color: Colors.grey),
-                  onPressed: () {
-                    _searchController.clear();
-                    provider.clearSearch();
-                  },
-                )
-              : null,
-          isDense: isMobile,
-          contentPadding: EdgeInsets.symmetric(vertical: isMobile ? 4 : 8, horizontal: 12),
-          border: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-          ),
-          enabledBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: const BorderSide(color: Color(0xFFE2E8F0)),
-          ),
-          focusedBorder: OutlineInputBorder(
-            borderRadius: BorderRadius.circular(10),
-            borderSide: const BorderSide(color: Color(0xFF6366F1)),
-          ),
-          filled: true,
-          fillColor: Colors.white,
-        ),
       ),
     );
   }
@@ -265,42 +258,36 @@ class _OrderScreenState extends State<OrderScreen> {
   // On mobile: single horizontal scrollable row for compact display
   Widget _buildCategoryTabs(AppProvider provider, TextStyle textStyle) {
     final allCategories = provider.categories;
-    return LayoutBuilder(builder: (context, constraints) {
-      final sw = MediaQuery.of(context).size.width;
-      final isMobile = sw < 500;
-      final chipW = isMobile ? 80.0 : sw < 650 ? 95.0 : sw < 850 ? 112.0 : 130.0;
-      final chipH = isMobile ? 42.0 : sw < 650 ? 58.0 : sw < 850 ? 65.0 : 75.0;
-      final buttons = <Widget>[
-        _categoryChip('هەموو', null, '📋', provider, textStyle, chipW: chipW, chipH: chipH),
-        ...allCategories.map((c) => _categoryChip(
-              c.name, c.id, _getCategoryEmoji(c.name), provider, textStyle,
-              buttonColor: c.buttonColor, chipW: chipW, chipH: chipH)),
-      ];
-      if (isMobile) {
-        // Single horizontal scrollable row on mobile
-        return Container(
-          color: Colors.white,
-          height: chipH + 8,
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-          child: ListView(
-            scrollDirection: Axis.horizontal,
-            children: buttons.map((b) => Padding(padding: const EdgeInsets.only(left: 4), child: b)).toList(),
-          ),
-        );
-      }
+    final isMobile = MediaQuery.of(context).size.width < 500;
+    final chips = <Widget>[
+      _categoryChip('هەموو', null, '📋', provider, textStyle, isMobile: isMobile),
+      ...allCategories.map((c) => _categoryChip(
+          c.name, c.id, _getCategoryEmoji(c.name), provider, textStyle,
+          buttonColor: c.buttonColor, isMobile: isMobile)),
+    ];
+    if (isMobile) {
+      // Single horizontal scrollable row on phones
       return Container(
         color: Colors.white,
-        padding: const EdgeInsets.symmetric(horizontal: 2, vertical: 4),
-        constraints: const BoxConstraints(maxHeight: 170),
-        child: SingleChildScrollView(
-          child: Wrap(
-            spacing: 4,
-            runSpacing: 4,
-            children: buttons,
-          ),
+        height: 48,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          itemCount: chips.length,
+          separatorBuilder: (_, __) => const SizedBox(width: 6),
+          itemBuilder: (_, i) => chips[i],
         ),
       );
-    });
+    }
+    return Container(
+      color: Colors.white,
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+      constraints: const BoxConstraints(maxHeight: 170),
+      width: double.infinity,
+      child: SingleChildScrollView(
+        child: Wrap(spacing: 6, runSpacing: 6, children: chips),
+      ),
+    );
   }
 
   String _getCategoryEmoji(String name) {
@@ -338,73 +325,40 @@ class _OrderScreenState extends State<OrderScreen> {
 
   Widget _categoryChip(
       String label, int? categoryId, String emoji, AppProvider provider, TextStyle ts,
-      {String? buttonColor, double chipW = 130, double chipH = 75}) {
+      {String? buttonColor, bool isMobile = false}) {
+    final scheme = Theme.of(context).colorScheme;
     final isSelected = provider.selectedCategoryId == categoryId;
-    final Color customColor = _parseHexColor(buttonColor);
     final bool hasCustomColor = buttonColor != null && buttonColor.isNotEmpty;
-    final Color bgColor = isSelected
-        ? (hasCustomColor ? customColor : const Color(0xFF667eea))
-        : (hasCustomColor ? customColor.withOpacity(0.15) : Colors.white);
-    final Color borderColor = isSelected
-        ? (hasCustomColor ? customColor : const Color(0xFF667eea))
-        : (hasCustomColor ? customColor : const Color(0xFFE2E8F0));
-    final Color textColor = isSelected
-        ? Colors.white
-        : (hasCustomColor ? customColor : const Color(0xFF1A202C));
-    final bool isMobileChip = chipH <= 42;
-    final double emojiSize = chipH < 65 ? 16 : chipH < 70 ? 18 : 20;
-    final double labelSize = isMobileChip ? 11 : chipW < 100 ? 10 : chipW < 120 ? 11 : 12;
+    final Color accent = hasCustomColor ? _parseHexColor(buttonColor) : scheme.primary;
 
-    return GestureDetector(
-        onTap: () {
-          provider.selectCategory(categoryId);
-          if (_searchController.text.isNotEmpty) {
-            _searchController.clear();
-            provider.clearSearch();
-          }
-        },
-        child: Container(
-          width: chipW,
-          height: chipH,
-          decoration: BoxDecoration(
-            color: bgColor,
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: borderColor, width: isSelected ? 2 : 1),
-          ),
-          alignment: Alignment.center,
-          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
-          child: isMobileChip
-            // Mobile: just name, no emoji, centered
-            ? Text(
-                label,
-                style: ts.copyWith(
-                  fontSize: labelSize,
-                  fontWeight: FontWeight.w600,
-                  color: textColor,
-                ),
-                textAlign: TextAlign.center,
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              )
-            : Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(emoji, style: TextStyle(fontSize: emojiSize)),
-                  const SizedBox(height: 2),
-                  Text(
-                    label,
-                    style: ts.copyWith(
-                      fontSize: labelSize,
-                      fontWeight: FontWeight.w600,
-                      color: textColor,
-                    ),
-                    textAlign: TextAlign.center,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
-                ],
-              ),
+    return ChoiceChip(
+      selected: isSelected,
+      avatar: isMobile ? null : Text(emoji, style: const TextStyle(fontSize: 16)),
+      label: Text(
+        label,
+        style: ts.copyWith(
+          fontSize: isMobile ? 12 : 13,
+          fontWeight: FontWeight.w600,
+          color: isSelected
+              ? Colors.white
+              : (hasCustomColor ? accent : const Color(0xFF1A202C)),
         ),
+      ),
+      selectedColor: accent,
+      backgroundColor: hasCustomColor ? accent.withValues(alpha: 0.12) : Colors.white,
+      side: BorderSide(
+          color: hasCustomColor ? accent.withValues(alpha: 0.6) : scheme.outlineVariant),
+      visualDensity: isMobile ? VisualDensity.compact : VisualDensity.standard,
+      padding: isMobile
+          ? const EdgeInsets.symmetric(horizontal: 4)
+          : const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+      onSelected: (_) {
+        provider.selectCategory(categoryId);
+        if (_searchController.text.isNotEmpty) {
+          _searchController.clear();
+          provider.clearSearch();
+        }
+      },
     );
   }
 
@@ -576,7 +530,13 @@ class _OrderScreenState extends State<OrderScreen> {
     final nameFontSize = isMobileCard ? 10.0 : sw < 650 ? 12.0 : sw < 850 ? 12.0 : 11.0;
     final priceFontSize = isMobileCard ? 11.0 : sw < 650 ? 13.0 : 12.0;
 
-    return GestureDetector(
+    return Card(
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(10),
+        side: const BorderSide(color: Color(0xFFE2E8F0)),
+      ),
+      child: InkWell(
       onTap: () async {
         // Auto-create new plate if current has sent items (same as WPF EnsureNewPlateIfNeeded)
         if (provider.enableGroupOrdering && provider.currentOrder != null) {
@@ -594,11 +554,6 @@ class _OrderScreenState extends State<OrderScreen> {
         }
       },
       child: Container(
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: const Color(0xFFE2E8F0)),
-        ),
         child: Column(
           children: [
             // Top 65%: image if available, otherwise gradient+emoji fallback
@@ -752,7 +707,7 @@ class _OrderScreenState extends State<OrderScreen> {
           ],
         ),
       ),
-    );
+    ));
   }
 
   // Order panel - matches WPF right panel
@@ -769,62 +724,38 @@ class _OrderScreenState extends State<OrderScreen> {
     return Column(
       mainAxisSize: headerOnly ? MainAxisSize.min : MainAxisSize.max,
       children: [
-        // Header
-        Container(
+        // Header: back (table name) + new plate
+        Padding(
           padding: const EdgeInsets.all(8),
           child: Row(
             children: [
               Expanded(
-                child: GestureDetector(
-                  onTap: () => Navigator.of(context).pop(),
-                  child: Container(
-                    height: isMobile ? 36 : 45,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF10B981),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    alignment: Alignment.center,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        const Text('🍽️', style: TextStyle(fontSize: 14)),
-                        const SizedBox(width: 8),
-                        Text(table?.tableName ?? 'مێز',
-                            style: ts.copyWith(
-                                color: Colors.white,
-                                fontSize: isMobile ? 13 : 15,
-                                fontWeight: FontWeight.w600)),
-                      ],
-                    ),
+                child: SizedBox(
+                  height: isMobile ? 40 : 46,
+                  child: FilledButton.icon(
+                    style: FilledButton.styleFrom(
+                        backgroundColor: const Color(0xFF10B981)),
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.arrow_back_rounded),
+                    label: Text(table?.tableName ?? 'مێز',
+                        style: ts.copyWith(
+                            fontSize: isMobile ? 14 : 15,
+                            fontWeight: FontWeight.w600)),
                   ),
                 ),
               ),
               if (provider.enableGroupOrdering) ...[
-                const SizedBox(width: 5),
-                // Plate button — matches WPF NewPlateButton
-                GestureDetector(
-                  onTap: () => setState(() => _currentGroupNumber++),
-                  child: Container(
-                    height: isMobile ? 36 : 45,
-                    width: isMobile ? 90 : 112,
-                    decoration: BoxDecoration(
-                      color: const Color(0xFF11998e),
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    alignment: Alignment.center,
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(Icons.add_circle_rounded,
-                            color: const Color(0xFFFFAA00), size: isMobile ? 20 : 26),
-                        const SizedBox(width: 5),
-                        Text('قاپ ($_currentGroupNumber)',
-                            style: ts.copyWith(
-                                color: Colors.white,
-                                fontSize: isMobile ? 11 : 13,
-                                fontWeight: FontWeight.w600)),
-                      ],
-                    ),
+                const SizedBox(width: 6),
+                SizedBox(
+                  height: isMobile ? 40 : 46,
+                  child: FilledButton.tonalIcon(
+                    onPressed: () => setState(() => _currentGroupNumber++),
+                    icon: const Icon(Icons.add_circle_rounded,
+                        color: Color(0xFFFFAA00)),
+                    label: Text('قاپ ($_currentGroupNumber)',
+                        style: ts.copyWith(
+                            fontSize: isMobile ? 12 : 13,
+                            fontWeight: FontWeight.w600)),
                   ),
                 ),
               ],
@@ -949,23 +880,21 @@ class _OrderScreenState extends State<OrderScreen> {
                     Expanded(
                       child: SizedBox(
                         height: isMobile ? 34 : 40,
-                        child: ElevatedButton.icon(
+                        child: FilledButton.icon(
                           onPressed: order.items.isEmpty || _isSendingToKitchen
                               ? null
                               : () => _takeAway(provider, order, pendingItems, ts),
-                          icon: const Text('🛍️',
-                              style: TextStyle(fontSize: 14)),
+                          icon: Icon(Icons.shopping_bag_outlined, size: 18),
                           label: Text('سەفەری',
                               style: ts.copyWith(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w600)),
-                          style: ElevatedButton.styleFrom(
+                          style: FilledButton.styleFrom(
                             backgroundColor: const Color(0xFFF59E0B),
                             foregroundColor: Colors.white,
                             disabledBackgroundColor: const Color(0xFFCBD5E0),
                             shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(8)),
-                            elevation: 0,
                           ),
                         ),
                       ),
@@ -975,24 +904,22 @@ class _OrderScreenState extends State<OrderScreen> {
                     Expanded(
                       child: SizedBox(
                         height: isMobile ? 34 : 40,
-                        child: ElevatedButton.icon(
+                        child: FilledButton.icon(
                           onPressed: pendingItems.isEmpty
                               ? null
                               : () =>
                                   _deletePendingItems(provider, pendingItems, ts),
-                          icon: const Text('🗑️',
-                              style: TextStyle(fontSize: 14)),
+                          icon: Icon(Icons.delete_outline_rounded, size: 18),
                           label: Text('سڕینەوە',
                               style: ts.copyWith(
                                   fontSize: 13,
                                   fontWeight: FontWeight.w600)),
-                          style: ElevatedButton.styleFrom(
+                          style: FilledButton.styleFrom(
                             backgroundColor: const Color(0xFFEF4444),
                             foregroundColor: Colors.white,
                             disabledBackgroundColor: const Color(0xFFCBD5E0),
                             shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(8)),
-                            elevation: 0,
                           ),
                         ),
                       ),
@@ -1005,16 +932,16 @@ class _OrderScreenState extends State<OrderScreen> {
                   SizedBox(
                     height: isMobile ? 34 : 40,
                     width: double.infinity,
-                    child: ElevatedButton.icon(
+                    child: FilledButton.icon(
                       onPressed: (_invoicePrinted || _isPrintingInvoice || pendingItems.isNotEmpty)
                           ? null
                           : () => _printInvoice(provider, ts),
-                      icon: const Text('🧾', style: TextStyle(fontSize: 14)),
+                      icon: Icon(Icons.receipt_long_rounded, size: 18),
                       label: Text(
                         _invoicePrinted ? 'وەسڵ چاپکرا' : 'چاپکردنی وەسڵ',
                         style: ts.copyWith(fontSize: 13, fontWeight: FontWeight.w600),
                       ),
-                      style: ElevatedButton.styleFrom(
+                      style: FilledButton.styleFrom(
                         backgroundColor: _invoicePrinted
                             ? const Color(0xFF9CA3AF)
                             : const Color(0xFF10B981),
@@ -1022,7 +949,6 @@ class _OrderScreenState extends State<OrderScreen> {
                         disabledBackgroundColor: const Color(0xFFCBD5E0),
                         shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(8)),
-                        elevation: 0,
                       ),
                     ),
                   ),
@@ -1032,21 +958,20 @@ class _OrderScreenState extends State<OrderScreen> {
                 SizedBox(
                   height: isMobile ? 34 : 40,
                   width: double.infinity,
-                  child: ElevatedButton.icon(
+                  child: FilledButton.icon(
                     onPressed: pendingItems.isEmpty || _isSendingToKitchen
                         ? null
                         : () => _sendToKitchen(provider, order, ts),
-                    icon: const Text('💾', style: TextStyle(fontSize: 14)),
+                    icon: Icon(Icons.send_rounded, size: 18),
                     label: Text('ناردن',
                         style: ts.copyWith(
                             fontSize: 13, fontWeight: FontWeight.w600)),
-                    style: ElevatedButton.styleFrom(
+                    style: FilledButton.styleFrom(
                       backgroundColor: const Color(0xFF667eea),
                       foregroundColor: Colors.white,
                       disabledBackgroundColor: const Color(0xFFCBD5E0),
                       shape: RoundedRectangleBorder(
                           borderRadius: BorderRadius.circular(8)),
-                      elevation: 0,
                     ),
                   ),
                 ),
